@@ -1,0 +1,79 @@
+services: # Define os contêineres que formam a aplicação. É o bloco central do arquivo.
+  db:
+    image: postgres:17 # Define a imagem pronta do registro
+    container_name: transaction-postgres #Define um nome fixo para o contêiner.
+    ports: #Mapeia portas entre a máquina host e o contêiner no formato "HOST:CONTAINER".
+      - "5432:5432"
+    volumes: # Monta volumes nomeados ou pastas locais (bind mounts) dentro do contêiner.
+      - db:/var/lib/postgresql/data
+    environment: #Declara variáveis de ambiente diretamente no arquivo.
+      POSTGRES_DB: transactions
+      POSTGRES_USER: payflow
+      POSTGRES_PASSWORD: payflow
+    command: ["postgres", "-c", "wal_level=logical"] #Sobrescrevem o comando padrão ou o ponto de entrada da imagem.
+    healthcheck: # Configura um comando para testar se o serviço está saudável.
+      test: [ "CMD-SHELL", "pg_isready -U payflow -d transactions" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: #Indica a quais redes o serviço se conecta.
+        - payflow-net
+  kafka:
+    image: apache/kafka:4.1.0
+    hostname: kafka
+    profiles: ["kafka"]
+    container_name: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      # 1. Em quais portas o Kafka escuta (0.0.0.0 = aceita conexão de qualquer origem)
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:29092,EXTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      # 2. Que endereço ele devolve para cada listener (a resposta da etapa 2)
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      # 3. Os nomes são inventados; aqui você diz o protocolo de cada um (sem criptografia)
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      # 4. Qual listener o próprio broker usa internamente
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      # 5. Qual listener é do controller (KRaft) e onde ele está
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      CLUSTER_ID: "Mk3OEYBSD34fcwNTJENDM2Qk"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1 #define o fator de replicação do tópico interno
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1 #define o número de réplicas em sincronia
+    healthcheck: # Configura um comando para testar se o serviço está saudável.
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    networks:
+      - payflow-net
+  kafka-ui:
+    image: kafbat/kafka-ui:latest
+    container_name: kafka-ui
+    profiles: ["kafka"]
+    ports:
+      - "8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: "payflow"
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: "kafka:29092"
+    depends_on:
+      kafka:
+        condition: service_healthy
+    networks:
+      - payflow-net
+volumes: # Declara volumes nomeados gerenciados pelo Docker para persistir dados.
+  kafka-data:
+  db:
+    driver: local
+networks: # Declara as redes usadas pelos serviços.
+  payflow-net:
+    external: true  # A rede já existe fora deste compose (compartilhada entre os 4 serviços).
