@@ -1,0 +1,27 @@
+version: '3.8'
+services: # Define os contêineres que formam a aplicação. É o bloco central do arquivo.
+  db:
+    image: postgres:17 # Define a imagem pronta do registro
+    container_name: transaction-postgres #Define um nome fixo para o contêiner.
+    ports: #Mapeia portas entre a máquina host e o contêiner no formato "HOST:CONTAINER".
+      - "5432:5432"
+    volumes: # Monta volumes nomeados ou pastas locais (bind mounts) dentro do contêiner.
+      - /var/lib/postgresql/data.
+    environment: #Declara variáveis de ambiente diretamente no arquivo.
+      POSTGRES_DB: transactions
+      POSTGRES_USER: payflow
+      POSTGRES_PASSWORD: payflow
+    command: ["postgres", "-c", "wal_level=logical"] #Sobrescrevem o comando padrão ou o ponto de entrada da imagem.
+    healthcheck: # Configura um comando para testar se o serviço está saudável.
+      test: [ "CMD-SHELL", "pg_isready -U payflow -d transactions" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: #Indica a quais redes o serviço se conecta.
+        - payflow-net
+volumes: # Declara volumes nomeados gerenciados pelo Docker para persistir dados.
+  db:
+    driver: local
+networks: # Declara as redes usadas pelos serviços.
+  payflow-net:
+    external: true  # A rede já existe fora deste compose (compartilhada entre os 4 serviços).
